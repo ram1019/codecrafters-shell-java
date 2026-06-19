@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Main {
-    // Track the current working directory of our shell
     private static String currentWorkingDirectory = System.getProperty("user.dir");
+
+    // A list of all known shell builtins for easy lookup
+    private static final List<String> BUILTINS = List.of("exit", "echo", "type", "cd", "pwd");
 
     public static void main(String[] args) throws IOException {
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
@@ -26,7 +28,6 @@ public class Main {
                 continue;
             }
 
-            // Parse arguments (respecting single quotes)
             List<String> parsedArgs = parseArguments(input);
             if (parsedArgs.isEmpty()) {
                 continue;
@@ -43,36 +44,63 @@ public class Main {
                 List<String> echoArgs = parsedArgs.subList(1, parsedArgs.size());
                 System.out.println(String.join(" ", echoArgs));
             } 
-            // 3. Built-in: cd (New Stage Logic)
+            // 3. Built-in: pwd
+            else if (command.equals("pwd")) {
+                System.out.println(currentWorkingDirectory);
+            }
+            // 4. Built-in: cd
             else if (command.equals("cd")) {
                 handleCd(parsedArgs);
             } 
-            // 4. External Commands (cat, ls, etc.)
+            // 5. Built-in: type (Updated to handle pwd)
+            else if (command.equals("type")) {
+                handleType(parsedArgs);
+            } 
+            // 6. External Commands
             else {
-                try {
-                    ProcessBuilder pb = new ProcessBuilder(parsedArgs);
-                    // Crucial: Set the working directory for the external process
-                    pb.directory(new File(currentWorkingDirectory));
-                    pb.inheritIO(); 
-                    Process process = pb.start();
-                    process.waitFor();
-                } catch (IOException e) {
-                    System.out.println(command + ": command not found");
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                handleExternalCommand(parsedArgs);
             }
         }
     }
 
     /**
-     * Handles the 'cd' built-in command logic.
+     * Handles the 'type' built-in command.
+     */
+    private static void handleType(List<String> args) {
+        if (args.size() < 2) {
+            return;
+        }
+        String targetCmd = args.get(1);
+
+        // Check if it's a shell builtin
+        if (BUILTINS.contains(targetCmd)) {
+            System.out.println(targetCmd + " is a shell builtin");
+            return;
+        }
+
+        // If not a builtin, check the system PATH environment variable
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv != null) {
+            String[] paths = pathEnv.split(":");
+            for (String path : paths) {
+                File file = new File(path, targetCmd);
+                if (file.exists() && file.isFile()) {
+                    System.out.println(targetCmd + " is " + file.getAbsolutePath());
+                    return;
+                }
+            }
+        }
+
+        System.out.println(targetCmd + ": not found");
+    }
+
+    /**
+     * Handles the 'cd' built-in command.
      */
     private static void handleCd(List<String> args) {
         String targetPath;
 
-        // If no arguments or '~', navigate to the HOME directory
-        if (args.size() <2 || args.get(1).equals("~")) {
+        if (args.size() < 2 || args.get(1).equals("~")) {
             targetPath = System.getenv("HOME");
             if (targetPath == null) {
                 targetPath = System.getProperty("user.home");
@@ -82,22 +110,36 @@ public class Main {
         }
 
         File targetDir = new File(targetPath);
-        
-        // If it's a relative path, resolve it against our current tracking directory
         if (!targetDir.isAbsolute()) {
             targetDir = new File(currentWorkingDirectory, targetPath);
         }
 
-        // Verify if the directory exists and is valid
         if (targetDir.exists() && targetDir.isDirectory()) {
             try {
-                // Get Canonical Path to clean up any redundant '.' or '..' segments
                 currentWorkingDirectory = targetDir.getCanonicalPath();
             } catch (IOException e) {
                 currentWorkingDirectory = targetDir.getAbsolutePath();
             }
         } else {
             System.out.println("cd: " + targetPath + ": No such file or directory");
+        }
+    }
+
+    /**
+     * Handles external executables found in PATH.
+     */
+    private static void handleExternalCommand(List<String> args) {
+        String command = args.get(0);
+        try {
+            ProcessBuilder pb = new ProcessBuilder(args);
+            pb.directory(new File(currentWorkingDirectory));
+            pb.inheritIO(); 
+            Process process = pb.start();
+            process.waitFor();
+        } catch (IOException e) {
+            System.out.println(command + ": command not found");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
