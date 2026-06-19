@@ -1,6 +1,13 @@
-import java.io.*;
-import java.nio.file.*;
-import java.util.*;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Scanner;
+import java.util.Set;
 
 public class Main {
     private static final Set<String> BUILTINS =
@@ -220,11 +227,28 @@ public class Main {
     }
 
     private static void handleCd(String path, PrintStream errStream) {
-        if (path.isEmpty() || path.equals("~")) path = System.getenv("HOME");
-        File dir = new File(path).getAbsoluteFile();
-        if (dir.exists() && dir.isDirectory())
-            System.setProperty("user.dir", dir.getAbsolutePath());
-        else errStream.println("cd: " + path + ": No such file or directory");
+        if (path.isEmpty() || path.equals("~")) {
+            path = System.getenv("HOME");
+        }
+        
+        File dir = new File(path);
+        // If the path is relative, evaluate it starting from our tracked directory context
+        if (!dir.isAbsolute()) {
+            dir = new File(System.getProperty("user.dir"), path);
+        }
+        
+        dir = dir.getAbsoluteFile();
+        
+        if (dir.exists() && dir.isDirectory()) {
+            try {
+                // Canonical path resolves '.' and '..' cleanly
+                System.setProperty("user.dir", dir.getCanonicalPath());
+            } catch (IOException e) {
+                System.setProperty("user.dir", dir.getAbsolutePath());
+            }
+        } else {
+            errStream.println("cd: " + path + ": No such file or directory");
+        }
     }
 
     private static void runExternal(
