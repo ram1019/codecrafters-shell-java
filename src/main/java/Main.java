@@ -13,7 +13,6 @@ public class Main {
     private static final Set<String> BUILTINS =
             new HashSet<>(Arrays.asList("echo", "exit", "type", "pwd", "cd", "jobs"));
 
-    private static int nextJobNumber = 1;
     private static final List<Job> jobList = new ArrayList<>();
 
     private static class Job {
@@ -30,6 +29,12 @@ public class Main {
             this.status = status;
             this.process = process;
         }
+    }
+
+    // Assign job number: 1 if table is empty, otherwise max+1
+    private static int nextJobNumber() {
+        if (jobList.isEmpty()) return 1;
+        return jobList.stream().mapToInt(j -> j.jobNumber).max().getAsInt() + 1;
     }
 
     // Shared reaping logic: detect exited jobs, mark them Done, optionally
@@ -233,7 +238,7 @@ public class Main {
                         Process process = pb.start();
 
                         if (background) {
-                            int jobNumber = nextJobNumber++;
+                            int jobNumber = nextJobNumber();
                             System.out.println("[" + jobNumber + "] " + process.pid());
 
                             String commandString = String.join(" ", parsed);
