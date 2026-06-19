@@ -114,11 +114,16 @@ public class Main {
         StringBuilder currentArg = new StringBuilder();
         boolean inSingleQuotes = false;
         boolean inDoubleQuotes = false;
+        boolean escapeNext = false;
         boolean hasContent = false;
 
         for (int i = 0; i < commandLine.length(); i++) {
             char c = commandLine.charAt(i);
-            if (inSingleQuotes) {
+            if (escapeNext) {
+                currentArg.append(c);
+                escapeNext = false;
+                hasContent = true;
+            } else if (inSingleQuotes) {
                 if (c == '\'') {
                     inSingleQuotes = false;
                     hasContent = true;
@@ -133,7 +138,9 @@ public class Main {
                     currentArg.append(c);
                 }
             } else {
-                if (c == '\'') {
+                if (c == '\\') {
+                    escapeNext = true;
+                } else if (c == '\'') {
                     inSingleQuotes = true;
                     hasContent = true;
                 } else if (c == '"') {
