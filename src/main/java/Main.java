@@ -1,186 +1,172 @@
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Scanner;
 
 public class Main {
-    private static String currentWorkingDirectory = System.getProperty("user.dir");
 
-    // A list of all known shell builtins for easy lookup
-    private static final List<String> BUILTINS = List.of("exit", "echo", "type", "cd", "pwd");
+    private static File currentDirectory = new File(System.getProperty("user.dir"));
 
-    public static void main(String[] args) throws IOException {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+    private static String findExecutable(String cmd) {
+        String pathEnv = System.getenv("PATH");
+
+        if (pathEnv == null) {
+            return null;
+        }
+
+        String[] dirs = pathEnv.split(File.pathSeparator);
+
+        for (String dir : dirs) {
+            File file = new File(dir, cmd);
+
+            if (file.exists() && file.isFile() && file.canExecute()) {
+                return file.getAbsolutePath();
+            }
+        }
+
+        return null;
+    }
+
+    private static List<String> parseCommand(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        boolean inSingleQuotes = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+
+            if (ch == '\'') {
+                inSingleQuotes = !inSingleQuotes;
+            } else if (Character.isWhitespace(ch) && !inSingleQuotes) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(ch);
+            }
+        }
+
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
+
+        return tokens;
+    }
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
 
         while (true) {
             System.out.print("$ ");
             System.out.flush();
-            String input = reader.readLine();
 
-            if (input == null) {
-                break; // EOF (Ctrl+D)
+            if (!sc.hasNextLine()) {
+                break;
             }
 
-            input = input.trim();
-            if (input.isEmpty()) {
+            String input = sc.nextLine();
+
+            List<String> parts = parseCommand(input);
+
+            if (parts.isEmpty()) {
                 continue;
             }
 
-            List<String> parsedArgs = parseArguments(input);
-            if (parsedArgs.isEmpty()) {
-                continue;
-            }
+            String command = parts.get(0);
 
-            String command = parsedArgs.get(0);
-
-            // 1. Built-in: exit
             if (command.equals("exit")) {
-                System.exit(0);
-            } 
-            // 2. Built-in: echo
-            else if (command.equals("echo")) {
-                List<String> echoArgs = parsedArgs.subList(1, parsedArgs.size());
-                System.out.println(String.join(" ", echoArgs));
-            } 
-            // 3. Built-in: pwd
-            else if (command.equals("pwd")) {
-                System.out.println(currentWorkingDirectory);
-            }
-            // 4. Built-in: cd
-            else if (command.equals("cd")) {
-                handleCd(parsedArgs);
-            } 
-            // 5. Built-in: type (Updated to handle pwd)
-            else if (command.equals("type")) {
-                handleType(parsedArgs);
-            } 
-            // 6. External Commands
-            else {
-                handleExternalCommand(parsedArgs);
-            }
-        }
-    }
-
-    /**
-     * Handles the 'type' built-in command.
-     */
-    private static void handleType(List<String> args) {
-        if (args.size() < 2) {
-            return;
-        }
-        String targetCmd = args.get(1);
-
-        // Check if it's a shell builtin
-        if (BUILTINS.contains(targetCmd)) {
-            System.out.println(targetCmd + " is a shell builtin");
-            return;
-        }
-
-        // If not a builtin, check the system PATH environment variable
-        String pathEnv = System.getenv("PATH");
-        if (pathEnv != null) {
-            String[] paths = pathEnv.split(":");
-            for (String path : paths) {
-                File file = new File(path, targetCmd);
-                if (file.exists() && file.isFile()) {
-                    System.out.println(targetCmd + " is " + file.getAbsolutePath());
-                    return;
-                }
-            }
-        }
-
-        System.out.println(targetCmd + ": not found");
-    }
-
-    /**
-     * Handles the 'cd' built-in command.
-     */
-    private static void handleCd(List<String> args) {
-        String targetPath;
-
-        if (args.size() < 2 || args.get(1).equals("~")) {
-            targetPath = System.getenv("HOME");
-            if (targetPath == null) {
-                targetPath = System.getProperty("user.home");
-            }
-        } else {
-            targetPath = args.get(1);
-        }
-
-        File targetDir = new File(targetPath);
-        if (!targetDir.isAbsolute()) {
-            targetDir = new File(currentWorkingDirectory, targetPath);
-        }
-
-        if (targetDir.exists() && targetDir.isDirectory()) {
-            try {
-                currentWorkingDirectory = targetDir.getCanonicalPath();
-            } catch (IOException e) {
-                currentWorkingDirectory = targetDir.getAbsolutePath();
-            }
-        } else {
-            System.out.println("cd: " + targetPath + ": No such file or directory");
-        }
-    }
-
-    /**
-     * Handles external executables found in PATH.
-     */
-    private static void handleExternalCommand(List<String> args) {
-        String command = args.get(0);
-        try {
-            ProcessBuilder pb = new ProcessBuilder(args);
-            pb.directory(new File(currentWorkingDirectory));
-            pb.inheritIO(); 
-            Process process = pb.start();
-            process.waitFor();
-        } catch (IOException e) {
-            System.out.println(command + ": command not found");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    /**
-     * Parses the command line string, respecting single quotes.
-     */
-    private static List<String> parseArguments(String cmdLine) {
-        List<String> args = new ArrayList<>();
-        StringBuilder currentArg = new StringBuilder();
-        boolean inSingleQuotes = false;
-        boolean hasContent = false;
-
-        for (int i = 0; i < cmdLine.length(); i++) {
-            char ch = cmdLine.charAt(i);
-
-            if (inSingleQuotes) {
-                if (ch == '\'') {
-                    inSingleQuotes = false;
-                    hasContent = true;
+                break;
+            } else if (command.equals("echo")) {
+                if (parts.size() > 1) {
+                    System.out.println(String.join(" ", parts.subList(1, parts.size())));
                 } else {
-                    currentArg.append(ch);
+                    System.out.println();
+                }
+            } else if (command.equals("pwd")) {
+                System.out.println(currentDirectory.getAbsolutePath());
+            } else if (command.equals("cd")) {
+
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String path = parts.get(1);
+
+                File dir;
+
+                if (path.equals("~")) {
+                    dir = new File(System.getenv("HOME"));
+                } else if (path.startsWith("/")) {
+                    dir = new File(path);
+                } else {
+                    dir = new File(currentDirectory, path);
+                }
+
+                try {
+                    dir = dir.getCanonicalFile();
+
+                    if (dir.exists() && dir.isDirectory()) {
+                        currentDirectory = dir;
+                    } else {
+                        System.out.println("cd: " + path + ": No such file or directory");
+                    }
+                } catch (IOException e) {
+                    System.out.println("cd: " + path + ": No such file or directory");
+                }
+            } else if (command.equals("type")) {
+
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String cmd = parts.get(1);
+
+                if (cmd.equals("echo")
+                        || cmd.equals("exit")
+                        || cmd.equals("type")
+                        || cmd.equals("pwd")
+                        || cmd.equals("cd")) {
+
+                    System.out.println(cmd + " is a shell builtin");
+
+                } else {
+
+                    String executable = findExecutable(cmd);
+
+                    if (executable != null) {
+                        System.out.println(cmd + " is " + executable);
+                    } else {
+                        System.out.println(cmd + ": not found");
+                    }
                 }
             } else {
-                if (ch == '\'') {
-                    inSingleQuotes = true;
-                } else if (Character.isWhitespace(ch)) {
-                    if (currentArg.length() > 0 || hasContent) {
-                        args.add(currentArg.toString());
-                        currentArg.setLength(0);
-                        hasContent = false;
+
+                String executable = findExecutable(command);
+
+                if (executable != null) {
+
+                    try {
+                        ProcessBuilder pb = new ProcessBuilder(parts);
+
+                        pb.directory(currentDirectory);
+                        pb.inheritIO();
+
+                        Process process = pb.start();
+                        process.waitFor();
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
                     }
+
                 } else {
-                    currentArg.append(ch);
+                    System.out.println(command + ": command not found");
                 }
             }
         }
 
-        if (currentArg.length() > 0 || hasContent) {
-            args.add(currentArg.toString());
-        }
-
-        return args;
+        sc.close();
     }
 }
