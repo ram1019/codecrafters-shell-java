@@ -131,7 +131,22 @@ public class Main {
                     currentArg.append(c);
                 }
             } else if (inDoubleQuotes) {
-                if (c == '"') {
+                if (c == '\\') {
+                    if (i + 1 < commandLine.length()) {
+                        char nextChar = commandLine.charAt(i + 1);
+                        if (nextChar == '"'
+                                || nextChar == '\\'
+                                || nextChar == '$'
+                                || nextChar == '`') {
+                            currentArg.append(nextChar);
+                            i++; // skip nextChar
+                        } else {
+                            currentArg.append(c);
+                        }
+                    } else {
+                        currentArg.append(c);
+                    }
+                } else if (c == '"') {
                     inDoubleQuotes = false;
                     hasContent = true;
                 } else {
